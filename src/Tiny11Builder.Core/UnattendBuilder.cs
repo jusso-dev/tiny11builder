@@ -28,12 +28,12 @@ public static class UnattendBuilder
                                 new XAttribute(wcm + "action", "add"), new XElement(ns + "Key", "/IMAGE/INDEX"),
                                 new XElement(ns + "Value", 1))))),
                         new XElement(ns + "DynamicUpdate", new XElement(ns + "Enable", false)))),
-                HardeningCatalog.FirstBootCommand(recipe) is { } command ? new XElement(ns + "settings", new XAttribute("pass", "specialize"),
+                HardeningCatalog.SetupCommands(recipe) is { Count: > 0 } commands ? new XElement(ns + "settings", new XAttribute("pass", "specialize"),
                     Component("Microsoft-Windows-Deployment",
-                        new XElement(ns + "RunSynchronous", new XElement(ns + "RunSynchronousCommand",
-                            new XAttribute(wcm + "action", "add"), new XElement(ns + "Order", 1),
-                            new XElement(ns + "Description", "Apply Tiny11 security hardening"),
-                            new XElement(ns + "Path", command), new XElement(ns + "WillReboot", "Never"))))) : null,
+                        new XElement(ns + "RunSynchronous", commands.Select((command, index) => new XElement(ns + "RunSynchronousCommand",
+                            new XAttribute(wcm + "action", "add"), new XElement(ns + "Order", index + 1),
+                            new XElement(ns + "Description", command.Description),
+                            new XElement(ns + "Path", command.Path), new XElement(ns + "WillReboot", "Never")))))) : null,
                 new XElement(ns + "settings", new XAttribute("pass", "oobeSystem"),
                     Component("Microsoft-Windows-Shell-Setup", oobe)))).ToString();
     }

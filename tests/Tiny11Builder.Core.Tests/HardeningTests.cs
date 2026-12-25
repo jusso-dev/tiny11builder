@@ -120,6 +120,18 @@ public sealed class HardeningTests(ITestOutputHelper output)
         Assert.EndsWith(" -Audit", Assert.Single(Create(HardeningCatalog.AuditOption).Descendants(Ns + "Path")).Value);
     }
 
+    [Fact]
+    public void Setup_restores_the_value_that_the_default_security_template_resets()
+    {
+        // Found by installing a hardened ISO: a clean install writes RestrictAnonymous=0 over the offline value.
+        var xml = XDocument.Parse(UnattendBuilder.Create(CompatibilityTests.Image(26300, "x64"), new() { SelectedOptions = AllIds }));
+        var commands = xml.Descendants(Ns + "RunSynchronousCommand").ToArray();
+        Assert.Equal(["1", "2"], commands.Select(command => command.Element(Ns + "Order")!.Value));
+        Assert.Equal(@"reg.exe add HKLM\SYSTEM\CurrentControlSet\Control\Lsa /v RestrictAnonymous /t REG_DWORD /d 1 /f",
+            commands[0].Element(Ns + "Path")!.Value);
+        Assert.Contains("Tiny11Hardening.ps1", commands[1].Element(Ns + "Path")!.Value);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

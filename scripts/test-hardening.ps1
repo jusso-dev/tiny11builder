@@ -38,8 +38,8 @@ if ($accounts -notmatch 'Lockout threshold:\s+5\b' -or $accounts -notmatch 'Lock
 $logon = & auditpol.exe /get '/subcategory:{0CCE9215-69AE-11D9-BED3-505054503030}' /r | ConvertFrom-Csv
 if ($logon.'Inclusion Setting' -ne 'Success and Failure') { throw "Logon auditing is '$($logon.'Inclusion Setting')'." }
 
-# GitHub's Windows Server image turns off the built-in task that compiles AppLocker rules. Windows 11 leaves it on.
-Enable-ScheduledTask -TaskPath '\Microsoft\Windows\AppID\' -TaskName 'PolicyConverter' | Out-Null
+# On a clean install this built-in task is still off at the first start, so the script has to cope with that.
+Disable-ScheduledTask -TaskPath '\Microsoft\Windows\AppID\' -TaskName 'PolicyConverter' | Out-Null
 # On an installed PC this runs at the next start.
 Start-ScheduledTask -TaskName 'Tiny11Hardening'
 $deadline = (Get-Date).AddSeconds(150)

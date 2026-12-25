@@ -110,14 +110,21 @@ if ($FinishAppLocker) {
         $compiled = "$env:SystemRoot\System32\AppLocker\Script.AppLocker"
         # The service starts automatically on a hardened image, so "already running" is the normal result here.
         & "$env:SystemRoot\System32\sc.exe" start AppIDSvc | Out-Null
-        for ($attempt = 1; $attempt -le 20 -and !(Test-Path -LiteralPath $compiled); $attempt++) {
-            if (!(Test-Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\SrpV2\Script')) {
-                Invoke-Tool 'gpupdate.exe' @('/target:computer', '/force')
+        # Right after a clean install Windows keeps its converter task turned off for a minute or two, so errors here
+        # are expected and only the compiled file counts.
+        $lastError = ''
+        for ($attempt = 1; $attempt -le 60 -and !(Test-Path -LiteralPath $compiled); $attempt++) {
+            try {
+                if (!(Test-Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\SrpV2\Script')) {
+                    Invoke-Tool 'gpupdate.exe' @('/target:computer', '/force')
+                }
+                Enable-ScheduledTask -TaskPath '\Microsoft\Windows\AppID\' -TaskName 'PolicyConverter' | Out-Null
+                Start-ScheduledTask -TaskPath '\Microsoft\Windows\AppID\' -TaskName 'PolicyConverter'
             }
-            Start-ScheduledTask -TaskPath '\Microsoft\Windows\AppID\' -TaskName 'PolicyConverter'
+            catch { $lastError = $_.Exception.Message }
             Start-Sleep -Seconds 5
         }
-        if (!(Test-Path -LiteralPath $compiled)) { throw 'Windows did not compile the script rules. This is retried at the next start.' }
+        if (!(Test-Path -LiteralPath $compiled)) { throw "Windows did not compile the script rules. This is retried at the next start. $lastError" }
         Write-Log "        Compiled after $($attempt - 1) attempt(s)"
         Unregister-ScheduledTask -TaskName 'Tiny11Hardening' -Confirm:$false
     }

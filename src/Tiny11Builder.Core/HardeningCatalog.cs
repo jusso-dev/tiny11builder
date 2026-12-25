@@ -9,13 +9,15 @@ namespace Tiny11Builder.Core;
 public static class HardeningCatalog
 {
     public const string Category = "Security hardening";
+    public const string CredentialsOption = "harden-credentials";
     public const string AuditOption = "harden-audit";
     public const string ConstrainedPowerShellOption = "harden-constrained-powershell";
+    private const string RestrictAnonymous = "RestrictAnonymous";
     public const string FirstBootScript = @"Windows\Setup\Scripts\Tiny11Hardening.ps1";
 
     public static IReadOnlyList<CleanupOption> Options { get; } =
     [
-        Policy("harden-credentials", "Protect credentials", "Run LSASS as a protected process, turn off WDigest, refuse LM and NTLMv1, and restrict anonymous access. Very old file servers may stop working."),
+        Policy(CredentialsOption, "Protect credentials", "Run LSASS as a protected process, turn off WDigest, refuse LM and NTLMv1, and restrict anonymous access. Very old file servers may stop working."),
         Policy("harden-uac", "Stricter User Account Control", "Always ask for approval on the secure desktop, limit remote use of local administrators, and lock the screen after 15 minutes."),
         Policy("harden-network", "Safer network defaults", "Require SMB signing, turn off SMBv1, guest file access and LLMNR, and keep the firewall on. Older NAS devices may stop working."),
         Policy("harden-remote-access", "Turn off remote access", "Turn off Remote Desktop, Remote Assistance and remote shell access, and stop this PC from sharing its printers."),
@@ -59,12 +61,12 @@ public static class HardeningCatalog
         const string terminal = @"Policies\Microsoft\Windows NT\Terminal Services";
         switch (id)
         {
-            case "harden-credentials":
+            case CredentialsOption:
                 // 2 is protected without the UEFI lock, so an incompatible sign-in plug-in can still be recovered from.
                 System(lsa, "RunAsPPL", 2);
                 System(lsa, "LimitBlankPasswordUse", 1);
                 System(lsa, "RestrictAnonymousSAM", 1);
-                System(lsa, "RestrictAnonymous", 1);
+                System(lsa, RestrictAnonymous, 1);   // Setup resets this one; see SetupCommands.
                 System(lsa, "LmCompatibilityLevel", 5);
                 System(lsa + @"\MSV1_0", "allownullsessionfallback", 0);
                 System(lsa + @"\MSV1_0", "NTLMMinClientSec", 537395200);
@@ -184,8 +186,20 @@ public static class HardeningCatalog
         ("d1e49aac-8f56-4280-b9ba-993a6d77406c", "2")  // PSExec and WMI process creation: audit only
     ];
 
-    /// <summary>The command Windows Setup runs as SYSTEM in the specialize pass, or null when nothing needs it.</summary>
-    public static string? FirstBootCommand(BuildRecipe recipe)
+    /// <summary>The commands Windows Setup runs as SYSTEM in the specialize pass, each with its description.</summary>
+    public static IReadOnlyList<(string Description, string Path)> SetupCommands(BuildRecipe recipe)
+    {
+        var commands = new List<(string, string)>();
+        // A clean install applies Windows' default security template (inf\defltbase.inf) just before this pass. Of all the
+        // values written offline, that template changes only this one, back to 0.
+        if (recipe.SelectedOptions.Contains(CredentialsOption))
+            commands.Add(("Restrict anonymous access",
+                $@"reg.exe add HKLM\SYSTEM\CurrentControlSet\Control\Lsa /v {RestrictAnonymous} /t REG_DWORD /d 1 /f"));
+        if (FirstBootCommand(recipe) is { } script) commands.Add(("Apply Tiny11 security hardening", script));
+        return commands;
+    }
+
+    private static string? FirstBootCommand(BuildRecipe recipe)
     {
         if (!NeedsFirstBoot(recipe)) return null;
         return @"cmd.exe /c powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ""%SystemRoot%\Setup\Scripts\Tiny11Hardening.ps1""" +
