@@ -3,11 +3,12 @@
 [CmdletBinding()]
 param(
     [switch]$Audit,
-    [switch]$ConstrainPowerShell,
-    [string]$LogPath = "$PSScriptRoot\Tiny11Hardening.log"
+    [switch]$ConstrainPowerShell
 )
 
 $ErrorActionPreference = 'Stop'
+# Not a parameter default: Windows PowerShell 5.1 leaves $PSScriptRoot empty there when started with -File.
+$LogPath = "$PSScriptRoot\Tiny11Hardening.log"
 
 function Write-Log([string]$Message) {
     Add-Content -LiteralPath $LogPath -Value ('{0:s} {1}' -f (Get-Date), $Message)

@@ -22,10 +22,14 @@ $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccou
 Register-ScheduledTask -TaskName 'Tiny11HardeningTest' -Action $action -Principal $principal -Force | Out-Null
 Start-ScheduledTask -TaskName 'Tiny11HardeningTest'
 $deadline = (Get-Date).AddSeconds(60)
-do { Start-Sleep -Milliseconds 500; $state = (Get-ScheduledTask -TaskName 'Tiny11HardeningTest').State }
-while ($state -ne 'Ready' -and (Get-Date) -lt $deadline)
-$exit = (Get-ScheduledTaskInfo -TaskName 'Tiny11HardeningTest').LastTaskResult
+# 267011 means the task has not run yet and 267009 means it is still running.
+do { Start-Sleep -Milliseconds 500; $exit = (Get-ScheduledTaskInfo -TaskName 'Tiny11HardeningTest').LastTaskResult }
+while ($exit -in 267011, 267009 -and (Get-Date) -lt $deadline)
 Unregister-ScheduledTask -TaskName 'Tiny11HardeningTest' -Confirm:$false
+if (!(Test-Path -LiteralPath $log)) {
+    $stray = Test-Path "$env:SystemDrive\Tiny11Hardening.log"
+    throw "The script wrote no log. Task result: $exit. Log in the drive root: $stray."
+}
 $lines = Get-Content -LiteralPath $log
 $lines | Write-Output
 if ($exit -ne 0) { throw "The script returned $exit." }
