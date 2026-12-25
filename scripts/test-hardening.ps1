@@ -1,0 +1,63 @@
+# Runs the first-boot hardening script the way Windows Setup does (as SYSTEM), then checks what Windows enforces.
+# This changes the security settings of the machine it runs on. Use it only on a CI runner or a disposable VM.
+[CmdletBinding()]
+param([switch]$Force)
+
+$ErrorActionPreference = 'Stop'
+if ($env:CI -ne 'true' -and !$Force) { throw 'This changes local security settings. Use -Force on a disposable VM.' }
+
+$source = Join-Path (Split-Path $PSScriptRoot -Parent) 'src\Tiny11Builder.Core\Hardening\Tiny11Hardening.ps1'
+$scripts = "$env:SystemRoot\Setup\Scripts"
+New-Item -ItemType Directory -Path $scripts -Force | Out-Null
+Copy-Item -LiteralPath $source -Destination $scripts -Force
+$log = "$scripts\Tiny11Hardening.log"
+Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue
+
+# The builder sets the service to start automatically offline. On a running machine it has to be started here.
+& "$env:SystemRoot\System32\appidtel.exe" start | Out-Null
+
+$arguments = '/c powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%SystemRoot%\Setup\Scripts\Tiny11Hardening.ps1" -Audit -ConstrainPowerShell'
+$action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument $arguments
+$principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+Register-ScheduledTask -TaskName 'Tiny11HardeningTest' -Action $action -Principal $principal -Force | Out-Null
+Start-ScheduledTask -TaskName 'Tiny11HardeningTest'
+$deadline = (Get-Date).AddSeconds(60)
+do { Start-Sleep -Milliseconds 500; $state = (Get-ScheduledTask -TaskName 'Tiny11HardeningTest').State }
+while ($state -ne 'Ready' -and (Get-Date) -lt $deadline)
+$exit = (Get-ScheduledTaskInfo -TaskName 'Tiny11HardeningTest').LastTaskResult
+Unregister-ScheduledTask -TaskName 'Tiny11HardeningTest' -Confirm:$false
+$lines = Get-Content -LiteralPath $log
+$lines | Write-Output
+if ($exit -ne 0) { throw "The script returned $exit." }
+if ($lines -match 'FAILED') { throw 'The script reported failed settings.' }
+if (@($lines -match ' OK ').Count -ne 29) { throw "Expected 29 applied settings, found $(@($lines -match ' OK ').Count)." }
+
+$accounts = (& net.exe accounts) -join "`n"
+if ($accounts -notmatch 'Lockout threshold:\s+5\b' -or $accounts -notmatch 'Lockout duration \(minutes\):\s+15\b') { throw "Lockout was not applied.`n$accounts" }
+$logon = & auditpol.exe /get '/subcategory:{0CCE9215-69AE-11D9-BED3-505054503030}' /r | ConvertFrom-Csv
+if ($logon.'Inclusion Setting' -ne 'Success and Failure') { throw "Logon auditing is '$($logon.'Inclusion Setting')'." }
+
+# A standard user must get Constrained Language Mode; an elevated administrator must keep Full Language Mode.
+$work = Join-Path $env:SystemDrive ('t11-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $work | Out-Null
+& icacls.exe $work /grant '*S-1-5-32-545:(OI)(CI)M' | Out-Null
+$name = 't11' + (Get-Random -Maximum 99999)
+$password = ConvertTo-SecureString ([guid]::NewGuid().ToString() + 'aA1!') -AsPlainText -Force
+New-LocalUser -Name $name -Password $password | Out-Null
+Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $name
+$credential = [pscredential]::new("$env:COMPUTERNAME\$name", $password)
+$probe = "Set-Content '$work\{0}.txt' `$ExecutionContext.SessionState.LanguageMode"
+$powershell = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+$deadline = (Get-Date).AddSeconds(60)
+do {
+    Start-Process $powershell -Credential $credential -LoadUserProfile -WorkingDirectory $work -Wait -ArgumentList '-NoProfile', '-Command', ($probe -f 'user')
+    $user = if (Test-Path "$work\user.txt") { (Get-Content "$work\user.txt" -Raw).Trim() } else { 'no output' }
+    if ($user -ne 'ConstrainedLanguage') { Start-Sleep -Seconds 2 }
+} while ($user -ne 'ConstrainedLanguage' -and (Get-Date) -lt $deadline)
+& $powershell -NoProfile -Command ($probe -f 'admin')
+$admin = (Get-Content "$work\admin.txt" -Raw).Trim()
+Remove-LocalUser -Name $name
+Write-Output "Standard user: $user"
+Write-Output "Elevated administrator: $admin"
+if ($user -ne 'ConstrainedLanguage') { throw 'A standard user was not constrained.' }
+if ($admin -ne 'FullLanguage') { throw 'An elevated administrator was constrained.' }

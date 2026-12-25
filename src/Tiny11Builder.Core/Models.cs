@@ -22,6 +22,8 @@ public sealed record CleanupOption(
     bool Balanced, bool Minimal, string[] Targets)
 {
     public bool CustomOnly { get; init; }
+    // Adds protection instead of removing something, so no removal preset includes it.
+    public bool Hardening { get; init; }
 }
 
 public sealed record WindowsImage(
@@ -128,6 +130,7 @@ public sealed record BuildRecipe
         foreach (var id in SelectedOptions)
             if (!CleanupCatalog.Options.Any(o => o.Id == id))
                 throw new InvalidDataException($"Unknown cleanup option: {id}");
+        HardeningCatalog.Validate(this);
         if (SelectedOptions.Any(NativePayloadOptions.IsSelected) && (!ExpertAcknowledged || Mode is not (null or BuildMode.Custom)))
             throw new InvalidDataException("Direct payload groups require Custom and the advanced-risk acknowledgement.");
         if (Mode is BuildMode.Tiny11 or BuildMode.Tiny11Core &&

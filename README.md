@@ -1,5 +1,12 @@
 # Tiny11 Builder
 
+> **This is an unofficial fork with optional security hardening.** It adds a
+> **Security hardening** group to Custom builds: Defender and SmartScreen policies,
+> credential and network protection, auditing, and Constrained PowerShell.
+> [See the hardening guide](docs/hardening.md). There are no prebuilt downloads of
+> this fork; the download links below are for the
+> [original project](https://github.com/ntdevlabs/tiny11builder) and do not include hardening.
+
 **Build a smaller Windows 11 installer. Choose what stays.**
 
 Start with an official Microsoft image or your own ISO, choose the apps and

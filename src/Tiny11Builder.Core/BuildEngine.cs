@@ -412,6 +412,7 @@ public sealed partial class BuildEngine
                 () =>
                 {
                     registry.Apply(mount, recipe, Log);
+                    HardeningCatalog.AddFirstBootScript(mount, recipe, Log);
                     return Task.CompletedTask;
                 }).ConfigureAwait(false);
             File.WriteAllText(Path.Combine(staging, "autounattend.xml"), UnattendBuilder.Create(image, recipe));

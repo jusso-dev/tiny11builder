@@ -283,11 +283,12 @@
                                      local:Translation.Properties="Title=CustomMedia.DirectTitle;Message=CustomMedia.DirectWarning"/>
                             <CheckBox x:Name="NativePayloadConsent" Visibility="Collapsed" Content="I accept the risks of these direct file removals."
                                       Checked="OnChoicesChanged" Unchecked="OnChoicesChanged" local:Translation.Properties="Content=CustomMedia.DirectConsent"/>
-                            <TextBlock Text="Checked groups are removed or disabled. Unchecked groups are kept. For individual items, use the component list below."
+                            <TextBlock Text="Checked groups are removed or disabled, except security hardening groups, which are turned on. Unchecked groups are left as they are. For individual items, use the component list below."
                                        Style="{StaticResource Secondary}" local:Translation.Properties="Text=Text.CheckedGroupsAreRemovedOrDisabledUncheckedGroupsAre"/>
                             <ComboBox x:Name="OptionFilter" Header="Show choices" SelectedIndex="0" SelectionChanged="OnOptionFilterChanged" HorizontalAlignment="Stretch" local:Translation.Properties="Header=Text.ShowChoices">
                                 <ComboBoxItem Content="All" Tag="" local:Translation.Properties="Content=Text.All"/><ComboBoxItem Content="Bundled apps" Tag="Bundled apps" local:Translation.Properties="Content=Text.BundledApps"/><ComboBoxItem Content="Optional features" Tag="Optional features" local:Translation.Properties="Content=Stage.Optionalfeatures"/>
                                 <ComboBoxItem Content="Windows settings" Tag="Windows settings" local:Translation.Properties="Content=Stage.Windowssettings"/><ComboBoxItem Content="Advanced / original builder" Tag="Advanced / original builder" local:Translation.Properties="Content=Text.AdvancedOriginalBuilder"/>
+                                <ComboBoxItem Content="Security hardening" Tag="Security hardening" local:Translation.Properties="Content=Text.SecurityHardening"/>
                             </ComboBox>
                             <ItemsControl x:Name="OptionsList">
                                 <ItemsControl.ItemTemplate>

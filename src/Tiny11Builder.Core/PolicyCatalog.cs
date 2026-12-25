@@ -83,6 +83,9 @@ public static class PolicyCatalog
             case "device-encryption":
                 values.Add(new(PolicyHive.System, @"{ControlSet}\Control\BitLocker", "PreventDeviceEncryption", 1));
                 break;
+            default:
+                values.AddRange(HardeningCatalog.Policies(id));
+                break;
         }
         return values;
     }

@@ -692,7 +692,7 @@ public sealed class NativeTests(Xunit.Abstractions.ITestOutputHelper output)
         return mount;
     }
 
-    private static void SaveFixtureHive(string file)
+    internal static void SaveFixtureHive(string file)
     {
         var name = @"Software\Tiny11BuilderTests_" + Guid.NewGuid().ToString("N");
         try

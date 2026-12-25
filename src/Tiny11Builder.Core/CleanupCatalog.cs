@@ -71,7 +71,8 @@ public static class CleanupCatalog
         NativePayloadOptions.Option("remove-ime-files", "IME input methods", "Remove Asian-language input-method payloads. Keep this group unchecked if you need those input methods."),
         NativePayloadOptions.Option("remove-speech-files", "Speech engines", "Remove speech, OCR and text-to-speech files directly. Voice input, screen-reading voices and OCR may stop working."),
         NativePayloadOptions.Option("remove-print-drivers", "Printer and scanner driver payloads", "Remove matching printer/scanner driver-store folders. Storage, USB, display and network drivers are not selected."),
-        NativePayloadOptions.Option("remove-extra-media", "Wallpapers, sounds and help", "Remove bundled wallpapers, system sounds, help files and optional cursor artwork.")
+        NativePayloadOptions.Option("remove-extra-media", "Wallpapers, sounds and help", "Remove bundled wallpapers, system sounds, help files and optional cursor artwork."),
+        .. HardeningCatalog.Options
     ];
 
     private static CleanupOption App(string id, string title, string description, bool balanced, bool minimal, params string[] targets)
@@ -81,7 +82,7 @@ public static class CleanupCatalog
     private static CleanupOption Policy(string id, string title, string description, bool balanced, bool minimal)
         => new(id, title, description, "Windows settings", OptionKind.Policy, balanced, minimal, []);
 
-    public static string[] ForPreset(CleanupPreset preset) => Options.Where(o => !o.CustomOnly)
+    public static string[] ForPreset(CleanupPreset preset) => Options.Where(o => !o.CustomOnly && !o.Hardening)
         .Where(o => preset switch
         {
             CleanupPreset.Balanced => o.Balanced,
