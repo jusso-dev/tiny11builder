@@ -26,8 +26,12 @@ jobs:
           if-no-files-found: warn
 
   hardening:
-    runs-on: windows-2025
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-11-arm]
     steps:
       - uses: actions/checkout@v4
       - name: Apply first-boot hardening and check what Windows enforces

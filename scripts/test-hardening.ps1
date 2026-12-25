@@ -31,17 +31,24 @@ $lines = Get-Content -LiteralPath $log
 $lines | Write-Output
 if ($exit -ne 0) { throw "The script returned $exit." }
 if ($lines -match 'FAILED') { throw 'The script reported failed settings.' }
-if (@($lines -match ' OK ').Count -ne 29) { throw "Expected 29 applied settings, found $(@($lines -match ' OK ').Count)." }
+if (@($lines -match ' OK ').Count -ne 30) { throw "Expected 30 applied settings, found $(@($lines -match ' OK ').Count)." }
 
 $accounts = (& net.exe accounts) -join "`n"
 if ($accounts -notmatch 'Lockout threshold:\s+5\b' -or $accounts -notmatch 'Lockout duration \(minutes\):\s+15\b') { throw "Lockout was not applied.`n$accounts" }
 $logon = & auditpol.exe /get '/subcategory:{0CCE9215-69AE-11D9-BED3-505054503030}' /r | ConvertFrom-Csv
 if ($logon.'Inclusion Setting' -ne 'Success and Failure') { throw "Logon auditing is '$($logon.'Inclusion Setting')'." }
 
-# An installed PC restarts after Windows Setup, which starts the service and processes the new policy. Do both here.
-& "$env:SystemRoot\System32\appidtel.exe" start | Out-Null
-& "$env:SystemRoot\System32\sc.exe" start AppIDSvc | Out-Null
-& "$env:SystemRoot\System32\gpupdate.exe" /target:computer /force | Out-Null
+# GitHub's Windows Server image turns off the built-in task that compiles AppLocker rules. Windows 11 leaves it on.
+Enable-ScheduledTask -TaskPath '\Microsoft\Windows\AppID\' -TaskName 'PolicyConverter' | Out-Null
+# On an installed PC this runs at the next start.
+Start-ScheduledTask -TaskName 'Tiny11Hardening'
+$deadline = (Get-Date).AddSeconds(150)
+do { Start-Sleep -Seconds 1; $finish = @(Get-Content -LiteralPath $log) -match 'AppLocker enforcement' }
+while (!$finish -and (Get-Date) -lt $deadline)
+Get-Content -LiteralPath $log -Tail 2 | Write-Output
+if (!($finish -match ' OK ')) { throw 'AppLocker enforcement did not finish.' }
+Start-Sleep -Seconds 2
+if (Get-ScheduledTask -TaskName 'Tiny11Hardening' -ErrorAction SilentlyContinue) { throw 'The startup task was not removed.' }
 $effective = @((Get-AppLockerPolicy -Effective).RuleCollections | ForEach-Object { $_ }).Count
 Write-Output "AppIDSvc: $((Get-Service AppIDSvc).Status). Effective script rules: $effective"
 

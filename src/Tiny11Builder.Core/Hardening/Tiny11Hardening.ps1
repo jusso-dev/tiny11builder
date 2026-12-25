@@ -3,7 +3,8 @@
 [CmdletBinding()]
 param(
     [switch]$Audit,
-    [switch]$ConstrainPowerShell
+    [switch]$ConstrainPowerShell,
+    [switch]$FinishAppLocker
 )
 
 $ErrorActionPreference = 'Stop'
@@ -91,6 +92,34 @@ if ($ConstrainPowerShell) {
         Set-AppLockerPolicy -XmlPolicy $file
         $rules = @((Get-AppLockerPolicy -Local).RuleCollections | ForEach-Object { $_ })
         if ($rules.Count -ne 3) { throw "Expected 3 script rules, found $($rules.Count)." }
+    }
+    Invoke-Setting 'AppLocker startup task' {
+        # Windows enforces compiled rules only, and does not reliably compile new local rules by itself.
+        # This finishes the job after the restart and is removed once it has worked.
+        $action = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" `
+            -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$PSCommandPath`" -FinishAppLocker"
+        $principal = New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest
+        $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 15)
+        Register-ScheduledTask -TaskName 'Tiny11Hardening' -Action $action -Principal $principal -Settings $settings `
+            -Trigger (New-ScheduledTaskTrigger -AtStartup) -Force | Out-Null
+    }
+}
+
+if ($FinishAppLocker) {
+    Invoke-Setting 'AppLocker enforcement' {
+        $compiled = "$env:SystemRoot\System32\AppLocker\Script.AppLocker"
+        # The service starts automatically on a hardened image, so "already running" is the normal result here.
+        & "$env:SystemRoot\System32\sc.exe" start AppIDSvc | Out-Null
+        for ($attempt = 1; $attempt -le 20 -and !(Test-Path -LiteralPath $compiled); $attempt++) {
+            if (!(Test-Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\SrpV2\Script')) {
+                Invoke-Tool 'gpupdate.exe' @('/target:computer', '/force')
+            }
+            Start-ScheduledTask -TaskPath '\Microsoft\Windows\AppID\' -TaskName 'PolicyConverter'
+            Start-Sleep -Seconds 5
+        }
+        if (!(Test-Path -LiteralPath $compiled)) { throw 'Windows did not compile the script rules. This is retried at the next start.' }
+        Write-Log "        Compiled after $($attempt - 1) attempt(s)"
+        Unregister-ScheduledTask -TaskName 'Tiny11Hardening' -Confirm:$false
     }
 }
 
