@@ -66,7 +66,9 @@ text is included. The deliberate differences are:
 ## Check an installed PC
 
 Most settings are written into the image. Lockout, auditing and AppLocker rules
-are applied by a script during Windows setup, which logs each result:
+are applied by a script during Windows setup. AppLocker rules take effect shortly
+after the first start, when a one-time `Tiny11Hardening` task has Windows compile
+them, checks the result and removes itself. The log lists every step:
 
 ```powershell
 Get-Content C:\Windows\Setup\Scripts\Tiny11Hardening.log
@@ -78,17 +80,22 @@ It is on that repository's `master` branch, not in release 0.9.4.
 
 ## Undo Constrained PowerShell
 
-In PowerShell opened as administrator:
+In PowerShell opened as administrator, then restart:
 
 ```powershell
 $empty = "$env:TEMP\empty-applocker.xml"
 Set-Content $empty '<AppLockerPolicy Version="1" />'
 Set-AppLockerPolicy -XmlPolicy $empty
+gpupdate /target:computer /force
+Start-ScheduledTask -TaskPath '\Microsoft\Windows\AppID\' -TaskName PolicyConverter
 ```
 
 ## What has been tested
 
 Automated tests write every registry value to real offline hives and read it back.
-On Windows Server 2025, a CI job runs the setup script as SYSTEM and confirms that a
-standard user gets Constrained Language Mode and an elevated administrator does not.
-**A complete hardened ISO has not yet been installed and tested.**
+On Windows 11 25H2 (ARM64) and Windows Server 2025, a CI job runs the setup script as
+SYSTEM and confirms that a standard user gets Constrained Language Mode and an elevated
+administrator does not.
+
+**A complete hardened ISO has not yet been installed and tested.** That includes the
+script running inside Windows setup and the startup task running after a real restart.

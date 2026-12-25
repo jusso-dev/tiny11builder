@@ -73,7 +73,6 @@ do {
 } while ($user -ne 'ConstrainedLanguage' -and (Get-Date) -lt $deadline)
 & $powershell -NoProfile -Command ($probe -f 'admin')
 $admin = (Get-Content "$work\admin.txt" -Raw).Trim()
-Remove-LocalUser -Name $name
 Write-Output "Standard user: $user"
 Write-Output "Elevated administrator: $admin"
 if ($user -ne 'ConstrainedLanguage') {
@@ -86,3 +85,20 @@ if ($user -ne 'ConstrainedLanguage') {
 }
 if ($user -ne 'ConstrainedLanguage') { throw 'A standard user was not constrained.' }
 if ($admin -ne 'FullLanguage') { throw 'An elevated administrator was constrained.' }
+
+# The undo steps from docs/hardening.md.
+$empty = "$work\empty-applocker.xml"
+Set-Content $empty '<AppLockerPolicy Version="1" />'
+Set-AppLockerPolicy -XmlPolicy $empty
+& "$env:SystemRoot\System32\gpupdate.exe" /target:computer /force | Out-Null
+$deadline = (Get-Date).AddSeconds(60)
+do {
+    Start-ScheduledTask -TaskPath '\Microsoft\Windows\AppID\' -TaskName 'PolicyConverter'
+    Start-Sleep -Seconds 4
+    Remove-Item "$work\user.txt" -ErrorAction SilentlyContinue
+    Start-Process $powershell -Credential $credential -LoadUserProfile -WorkingDirectory $work -Wait -ArgumentList '-NoProfile', '-Command', ($probe -f 'user')
+    $user = if (Test-Path "$work\user.txt") { (Get-Content "$work\user.txt" -Raw).Trim() } else { 'no output' }
+} while ($user -ne 'FullLanguage' -and (Get-Date) -lt $deadline)
+Remove-LocalUser -Name $name
+Write-Output "Standard user after undo: $user"
+if ($user -ne 'FullLanguage') { throw 'The documented undo steps did not lift the restriction.' }
