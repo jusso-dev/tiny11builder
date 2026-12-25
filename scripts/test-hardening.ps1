@@ -13,9 +13,6 @@ Copy-Item -LiteralPath $source -Destination $scripts -Force
 $log = "$scripts\Tiny11Hardening.log"
 Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue
 
-# The builder sets the service to start automatically offline. On a running machine it has to be started here.
-& "$env:SystemRoot\System32\appidtel.exe" start | Out-Null
-
 $arguments = '/c powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%SystemRoot%\Setup\Scripts\Tiny11Hardening.ps1" -Audit -ConstrainPowerShell'
 $action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument $arguments
 $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
@@ -41,6 +38,13 @@ if ($accounts -notmatch 'Lockout threshold:\s+5\b' -or $accounts -notmatch 'Lock
 $logon = & auditpol.exe /get '/subcategory:{0CCE9215-69AE-11D9-BED3-505054503030}' /r | ConvertFrom-Csv
 if ($logon.'Inclusion Setting' -ne 'Success and Failure') { throw "Logon auditing is '$($logon.'Inclusion Setting')'." }
 
+# An installed PC restarts after Windows Setup, which starts the service and processes the new policy. Do both here.
+& "$env:SystemRoot\System32\appidtel.exe" start | Out-Null
+& "$env:SystemRoot\System32\sc.exe" start AppIDSvc | Out-Null
+& "$env:SystemRoot\System32\gpupdate.exe" /target:computer /force | Out-Null
+$effective = @((Get-AppLockerPolicy -Effective).RuleCollections | ForEach-Object { $_ }).Count
+Write-Output "AppIDSvc: $((Get-Service AppIDSvc).Status). Effective script rules: $effective"
+
 # A standard user must get Constrained Language Mode; an elevated administrator must keep Full Language Mode.
 $work = Join-Path $env:SystemDrive ('t11-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work | Out-Null
@@ -51,6 +55,8 @@ New-LocalUser -Name $name -Password $password | Out-Null
 Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $name
 $credential = [pscredential]::new("$env:COMPUTERNAME\$name", $password)
 $probe = "Set-Content '$work\{0}.txt' `$ExecutionContext.SessionState.LanguageMode"
+# PowerShell detects AppLocker by testing a script in the temp folder, so the user needs one it can write to.
+$env:TEMP = $env:TMP = $work
 $powershell = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
 $deadline = (Get-Date).AddSeconds(60)
 do {
@@ -63,5 +69,13 @@ $admin = (Get-Content "$work\admin.txt" -Raw).Trim()
 Remove-LocalUser -Name $name
 Write-Output "Standard user: $user"
 Write-Output "Elevated administrator: $admin"
+if ($user -ne 'ConstrainedLanguage') {
+    Get-AppLockerPolicy -Effective -Xml | Write-Output
+    Get-ChildItem "$env:SystemRoot\System32\AppLocker" -ErrorAction SilentlyContinue | Select-Object Name, Length, LastWriteTime | Format-Table | Out-String | Write-Output
+    foreach ($channel in 'EXE and DLL', 'MSI and Script') {
+        Get-WinEvent -LogName "Microsoft-Windows-AppLocker/$channel" -MaxEvents 10 -ErrorAction SilentlyContinue |
+            ForEach-Object { "$($_.TimeCreated.ToString('s')) $($_.Id) $($_.Message)" } | Write-Output
+    }
+}
 if ($user -ne 'ConstrainedLanguage') { throw 'A standard user was not constrained.' }
 if ($admin -ne 'FullLanguage') { throw 'An elevated administrator was constrained.' }
