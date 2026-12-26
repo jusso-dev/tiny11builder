@@ -24,7 +24,7 @@ and Defender.
 | Option | What it does | What it can break |
 | --- | --- | --- |
 | Protect credentials | LSASS protection, WDigest off, NTLMv2 only, no anonymous account or share listing | Very old file servers, some sign-in plug-ins |
-| Stricter User Account Control | Approval on the secure desktop, remote limits on local administrators, 15-minute lock | Remote administration with local accounts |
+| Stricter User Account Control | Approval on the secure desktop, remote limits on local administrators, 15-minute lock | Remote administration with local accounts. Opening a command prompt during Windows setup (Shift+F10) also asks for approval |
 | Safer network defaults | SMB signing, no SMBv1, guest access or LLMNR, firewall on | Older NAS devices, guest file shares |
 | Turn off remote access | Remote Desktop, Remote Assistance, remote shell and printer sharing off | Remote support and administration |
 | Stronger Microsoft Defender | Real-time and cloud protection, unwanted-app and dangerous-site blocking | Some download managers and bundled installers |
@@ -60,15 +60,15 @@ text is included. The deliberate differences are:
 | LSASS protection, memory integrity, Credential Guard | On, no UEFI lock | On, UEFI lock | A bad driver or plug-in can be undone without firmware steps |
 | Elevation prompt for standard users | Ask for credentials | Deny | A standard user can still get an administrator's help |
 | PowerShell transcription | Not set | On | Transcripts are saved in user folders and can contain secrets |
-| Minimum password length and complexity | Not set | 14 characters, complex | Not tested with account creation during Windows setup |
+| Password length, complexity, history and minimum age | Not set | 14 characters, complex, 24 remembered, 1 day | Not tested with account creation during Windows setup |
 | User rights, most services, mDNS | Not set | Set | Outside this fork's scope |
 
 ## Check an installed PC
 
 Most settings are written into the image. Lockout, auditing and AppLocker rules
-are applied by a script during Windows setup. AppLocker rules take effect shortly
-after the first start, when a one-time `Tiny11Hardening` task has Windows compile
-them, checks the result and removes itself. The log lists every step:
+are applied by a script during Windows setup. AppLocker rules take effect within a
+few minutes of the first start, when a one-time `Tiny11Hardening` task has Windows
+compile them, checks the result and removes itself. The log lists every step:
 
 ```powershell
 Get-Content C:\Windows\Setup\Scripts\Tiny11Hardening.log
@@ -92,10 +92,26 @@ Start-ScheduledTask -TaskPath '\Microsoft\Windows\AppID\' -TaskName PolicyConver
 
 ## What has been tested
 
-Automated tests write every registry value to real offline hives and read it back.
-On Windows 11 25H2 (ARM64) and Windows Server 2025, a CI job runs the setup script as
-SYSTEM and confirms that a standard user gets Constrained Language Mode and an elevated
-administrator does not.
+**Installed from a hardened ISO.** `recipes/hardened.json` was built with the app on
+Windows 11 Pro 26H2 (ARM64), then installed in a virtual machine with Secure Boot and
+a TPM. After setup and a restart:
 
-**A complete hardened ISO has not yet been installed and tested.** That includes the
-script running inside Windows setup and the startup task running after a real restart.
+- PowerShell is constrained for a standard user and in an administrator's normal
+  window, and has full access when run as administrator.
+- An account locks after 5 wrong passwords, and sign-in failures, lockouts and process
+  command lines are in the event log.
+- LSASS runs as a protected process, and Defender blocks Microsoft's network
+  protection test site.
+- Windows Update installed a monthly security update, and the hardening was still in
+  place afterwards.
+
+HardeningKitty's audit agrees with this guide: of the settings the recipe controls, only
+the differences listed above do not match the benchmarks.
+
+**In CI on every change.** Tests write every registry value to real offline hives and read
+it back. On Windows 11 25H2 (ARM64) and Windows Server 2025, a job runs the setup script as
+SYSTEM and confirms what a standard user and an elevated administrator can do.
+
+**Not tested:** an x64 install, a physical PC, and Microsoft account sign-in. The virtual
+machine could not run virtualization-based security or automatic device encryption, so
+only their configuration was checked.
